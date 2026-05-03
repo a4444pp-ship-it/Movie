@@ -1,0 +1,239 @@
+# =========================================
+# 🔥 KOAPCinema Store Bot (Custom Ready Made)
+# =========================================
+
+from telegram import Update, ReplyKeyboardMarkup, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import (
+    ApplicationBuilder,
+    CommandHandler,
+    MessageHandler,
+    ContextTypes,
+    filters,
+    CallbackQueryHandler,
+)
+
+# =========================
+# 🔑 YOUR SETTINGS
+# =========================
+TOKEN = "8220412879:AAHz5ykfgmuB4AzFeo0NgCw4hmTDHIlVhaY"
+ADMIN_ID = 7558730993
+
+SHOP_NAME = "🔥 KOAPCinema Store 🔥"
+
+PAYMENT_TEXT = """
+💳 Payment Methods:
+KBZPay / WavePay
+📲 09761694406
+
+ငွေလွှဲပြီး Screenshot ပို့ပါ။
+"""
+
+# =========================
+# 🎬 PRODUCTS
+# =========================
+products = {
+    "🎥 ကံ့ကော်နီ": {
+        "price": "1500 MMK",
+        "link": "https://link1"
+    },
+    "🎥 ရှယ်ပျော်": {
+        "price": "1500 MMK",
+        "link": "https://link2"
+    },
+    "👑 KOAPCinema VIP": {
+        "price": "8000 MMK",
+        "link": "https://link3"
+    },
+}
+
+# Temporary order storage
+user_orders = {}
+
+# =========================
+# 🚀 START
+# =========================
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [
+        ["🎬 Movie List"],
+        ["📦 My Order"],
+        ["💳 Payment Info"]
+    ]
+    reply_markup = ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
+
+    await update.message.reply_text(
+        f"{SHOP_NAME}\n\n🎉 Welcome to KOAPCinema!\nChoose from menu 👇",
+        reply_markup=reply_markup
+    )
+
+# =========================
+# 🎬 MOVIE LIST
+# =========================
+async def movie_list(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    buttons = []
+
+    for product_name, data in products.items():
+        buttons.append([
+            InlineKeyboardButton(
+                f"{product_name} - {data['price']}",
+                callback_data=f"buy|{product_name}"
+            )
+        ])
+
+    reply_markup = InlineKeyboardMarkup(buttons)
+
+    await update.message.reply_text(
+        "🎬 Available Movies / VIP Packs:",
+        reply_markup=reply_markup
+    )
+
+# =========================
+# 🛒 BUY
+# =========================
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    data = query.data
+
+    if data.startswith("buy|"):
+        product_name = data.split("|")[1]
+
+        user_orders[query.from_user.id] = product_name
+
+        await query.message.reply_text(
+            f"🛒 Order Selected:\n{product_name}\n💰 Price: {products[product_name]['price']}\n\n{PAYMENT_TEXT}"
+        )
+
+# =========================
+# 📩 HANDLE TEXT
+# =========================
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    text = update.message.text
+
+    if text == "🎬 Movie List":
+        await movie_list(update, context)
+
+    elif text == "💳 Payment Info":
+        await update.message.reply_text(PAYMENT_TEXT)
+
+    elif text == "📦 My Order":
+        user_id = update.message.from_user.id
+
+        if user_id in user_orders:
+            product = user_orders[user_id]
+            await update.message.reply_text(
+                f"📦 Your Current Order:\n{product}\n💰 {products[product]['price']}"
+            )
+        else:
+            await update.message.reply_text("❌ No active order found.")
+
+# =========================
+# 🖼 SCREENSHOT
+# =========================
+async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.message.from_user
+    user_id = user.id
+
+    if user_id not in user_orders:
+        await update.message.reply_text("❌ Please select a movie/product first.")
+        return
+
+    product = user_orders[user_id]
+    photo = update.message.photo[-1].file_id
+
+    caption = f"""
+📥 New Payment Screenshot
+👤 User: @{user.username if user.username else user.first_name}
+🆔 User ID: {user_id}
+🛒 Product: {product}
+💰 Price: {products[product]['price']}
+"""
+
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("✅ Approve", callback_data=f"approve|{user_id}"),
+            InlineKeyboardButton("❌ Reject", callback_data=f"reject|{user_id}")
+        ]
+    ])
+
+    await context.bot.send_photo(
+        chat_id=ADMIN_ID,
+        photo=photo,
+        caption=caption,
+        reply_markup=keyboard
+    )
+
+    await update.message.reply_text("📤 Screenshot sent to admin.\n⏳ Please wait for approval.")
+
+# =========================
+# 👑 ADMIN ACTIONS
+# =========================
+async def admin_actions(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    data = query.data.split("|")
+    action = data[0]
+    user_id = int(data[1])
+
+    if user_id not in user_orders:
+        await query.message.reply_text("❌ Order not found.")
+        return
+
+    product = user_orders[user_id]
+
+    if action == "approve":
+        await context.bot.send_message(
+            chat_id=user_id,
+            text=f"✅ Payment Approved!\n🎬 Product: {product}\n🔗 Watch / Download Link:\n{products[product]['link']}"
+        )
+
+        await query.message.reply_text("✅ Order approved successfully.")
+        del user_orders[user_id]
+
+    elif action == "reject":
+        await context.bot.send_message(
+            chat_id=user_id,
+            text="❌ Payment rejected.\nPlease send correct screenshot again."
+        )
+
+        await query.message.reply_text("❌ Order rejected.")
+
+# =========================
+# 📦 ADMIN ORDER LIST
+# =========================
+async def orders(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.message.from_user.id != ADMIN_ID:
+        return
+
+    if not user_orders:
+        await update.message.reply_text("📭 No pending orders.")
+        return
+
+    text = "📦 Current Orders:\n\n"
+
+    for user_id, product in user_orders.items():
+        text += f"👤 {user_id} → {product}\n"
+
+    await update.message.reply_text(text)
+
+# =========================
+# 🏁 MAIN
+# =========================
+def main():
+    app = ApplicationBuilder().token(TOKEN).build()
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("orders", orders))
+
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    app.add_handler(MessageHandler(filters.PHOTO, photo_handler))
+
+    app.add_handler(CallbackQueryHandler(button_handler, pattern="^buy\\|"))
+    app.add_handler(CallbackQueryHandler(admin_actions, pattern="^(approve|reject)\\|"))
+
+    print("🔥 KOAPCinema Store Bot Running...")
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
